@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Écran salon</title>
+<link href="https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#f2f6f7;font-family:Outfit,Arial,sans-serif}
+#bg{position:fixed;top:-10%;left:-10%;width:120%;height:120%;object-fit:cover;filter:blur(50px) brightness(.28)}
+main{position:relative;height:100%;box-sizing:border-box;padding:7vh 7vw;display:flex;flex-direction:column;justify-content:space-between;transition:transform 2s}
+#heure{font-size:19vw;font-weight:200;line-height:1}
+#date{font-size:2.4vw;opacity:.75}
+#titre,#artiste{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#piste{display:flex;align-items:center}
+#pochette{width:14vw;height:14vw;margin-right:2.5vw;border-radius:.6vw}
+#texte{min-width:0;flex:1}
+#titre{font-size:3.6vw;font-weight:600}
+#artiste{font-size:2.4vw;opacity:.75}
+button{font:inherit;font-size:2vw;padding:1vw 2vw;margin-top:1vw;border:0;border-radius:3vw;cursor:pointer}
+[hidden]{display:none!important}
+.chrome{font-family:UnifrakturMaguntia,serif;font-weight:400;background:linear-gradient(180deg,#fff 0%,#b9c0c9 40%,#5d6672 52%,#f4f7fa 68%,#8d95a0 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.reflet{filter:drop-shadow(-3px 0 2px rgba(255,60,170,.55)) drop-shadow(3px 3px 2px rgba(50,210,255,.55))}
+#heure{font-size:22vw;line-height:1.15}
+#titre{font-size:4.6vw;line-height:1.4}
+#date{font-family:UnifrakturMaguntia,serif;font-size:3.2vw}
+main{padding-left:43vw;padding-right:4vw;justify-content:center}
+#pochette{position:absolute;left:5vw;top:50%;width:33.33vw;height:33.33vw;margin:-16.67vw 0 0}
+#heure{font-size:18vw}
+#piste{margin-top:5vh}
+#plein{position:fixed;right:2vw;bottom:2vw;z-index:9}
+</style>
+</head>
+<body>
+<img id="bg" alt="" hidden>
+<main>
+  <div><div class="reflet"><div id="heure" class="chrome"></div></div><div id="date"></div></div>
+  <div id="piste">
+    <img id="pochette" alt="" hidden>
+    <div id="texte">
+      <div class="reflet"><div id="titre" class="chrome">Spotify non connecté</div></div>
+      <div id="artiste"></div>
+      <button id="login">Connecter Spotify</button>
+      <button id="qr">Connecter avec mon téléphone</button>
+    </div>
+  </div>
+</main>
+<div id="boite" hidden style="position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:2.4vw">
+  <div id="code" style="background:#fff;padding:20px"></div>
+  <p>Scanne ce QR code avec l’appareil photo de ton téléphone</p>
+  <p id="etat"></p>
+  <button id="fermer">Fermer</button>
+</div>
+<button id="plein">Plein écran</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+var CLIENT_ID = 'acb090d953fd41e9a91671a70c5bb261'; // colle ici ton Client ID Spotify
+var REDIRECT = location.origin + location.pathname;
+function $(id){ return document.getElementById(id); }
+function lire(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function ecrire(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+
+function horloge(){
+  var d = new Date();
+  $('heure').textContent = d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  $('date').textContent = d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  // léger déplacement pour éviter le marquage de l'écran
+  var m = d.getMinutes() % 5;
+  document.querySelector('main').style.transform = 'translate(' + m*3 + 'px,' + m*2 + 'px)';
+}
+horloge(); setInterval(horloge, 1000);
+
+function b64(buf){
+  return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+}
+async function connecter(){
+  if (!CLIENT_ID) { $('artiste').textContent = 'Ajoute ton Client ID dans le fichier.'; return; }
+  var v = b64(crypto.getRandomValues(new Uint8Array(48)));
+  ecrire('verif', v);
+  var h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v));
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
+    client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT,
+    scope: 'user-read-currently-playing', code_challenge_method: 'S256', code_challenge: b64(h)
+  });
+}
+$('login').onclick = connecter;
+
+// bouton plein écran : caché quand le plein écran est actif
+$('plein').onclick = function(){
+  var e = document.documentElement;
+  var f = e.requestFullscreen || e.webkitRequestFullscreen;
+  if (f) f.call(e); else $('plein').textContent = 'Plein écran non disponible';
+};
+function enPlein(){ return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+var cache;
+function montrer(){
+  if (enPlein()) return;
+  $('plein').hidden = false;
+  clearTimeout(cache);
+  cache = setTimeout(function(){ $('plein').hidden = true; }, 5000);
+}
+function majPlein(){
+  if (enPlein()) { clearTimeout(cache); $('plein').hidden = true; } else montrer();
+}
+['mousemove','mousedown','keydown','touchstart'].forEach(function(n){ document.addEventListener(n, montrer); });
+document.addEventListener('fullscreenchange', majPlein);
+document.addEventListener('webkitfullscreenchange', majPlein);
+montrer(); // visible 5 secondes à l'ouverture
+
+var acces = null, expire = 0;
+async function jeton(params){
+  params.client_id = CLIENT_ID;
+  var r = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST', headers: {'Content-Type':'application/x-www-form-urlencoded'},
+    body: new URLSearchParams(params).toString()
+  });
+  if (!r.ok) throw new Error('jeton ' + r.status);
+  var j = await r.json();
+  acces = j.access_token;
+  expire = Date.now() + (j.expires_in - 60) * 1000;
+  if (j.refresh_token) ecrire('refresh', j.refresh_token);
+}
+function afficher(titre, artiste, image){
+  $('titre').textContent = titre;
+  $('artiste').textContent = artiste;
+  ['pochette','bg'].forEach(function(id){
+    $(id).hidden = !image;
+    if (image && $(id).src !== image) $(id).src = image;
+  });
+}
+async function actualiser(){
+  var attente = 5000;
+  try {
+    if (!acces || Date.now() > expire) await jeton({grant_type:'refresh_token', refresh_token: lire('refresh')});
+    $('login').hidden = $('qr').hidden = true;
+    var r = await fetch('https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode', {
+      headers: {Authorization: 'Bearer ' + acces}
+    });
+    if (r.status === 204) afficher('Rien en lecture', '', null);
+    else if (r.status === 429) attente = (Number(r.headers.get('Retry-After')) || 30) * 1000;
+    else if (!r.ok) throw new Error('Spotify ' + r.status);
+    else {
+      var p = (await r.json()).item;
+      if (p) {
+        var images = p.album ? p.album.images : p.images;
+        afficher(p.name, p.artists ? p.artists.map(function(a){ return a.name; }).join(', ') : p.show.name, images[0] && images[0].url);
+      }
+    }
+  } catch(e) {
+    afficher('Connexion à Spotify impossible', e.message, null);
+    $('login').hidden = $('qr').hidden = false;
+    attente = 30000;
+  }
+  boucle = setTimeout(actualiser, attente);
+}
+// Connexion par téléphone : le jeton passe chiffré par le relais gratuit ntfy.sh
+var boucle, attenteTel;
+function texte64(t){ return Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')), function(c){ return c.charCodeAt(0); }); }
+async function canal(secret){
+  var h = await crypto.subtle.digest('SHA-256', texte64(secret));
+  return {
+    url: 'https://ntfy.sh/ecran-' + b64(h).slice(0,32),
+    cle: await crypto.subtle.importKey('raw', texte64(secret), 'AES-GCM', false, ['encrypt','decrypt'])
+  };
+}
+$('fermer').onclick = function(){ clearInterval(attenteTel); $('boite').hidden = true; };
+$('qr').onclick = async function(){
+  try {
+  $('artiste').textContent = 'Clic reçu, préparation du QR code…';
+  if (!window.crypto || !crypto.subtle) throw new Error('chiffrement non disponible sur ce navigateur');
+  if (!window.QRCode) throw new Error('bibliothèque QR non chargée');
+  $('etat').textContent = '';
+  var secret = b64(crypto.getRandomValues(new Uint8Array(32)));
+  var c = await canal(secret);
+  $('code').innerHTML = '';
+  new QRCode($('code'), {text: REDIRECT + '#tv=' + secret, width: 320, height: 320});
+  $('boite').hidden = false;
+  clearInterval(attenteTel);
+  attenteTel = setInterval(async function(){
+    try {
+      var rep = await fetch(c.url + '/json?poll=1');
+      if (!rep.ok) throw new Error('relais ' + rep.status);
+      var lignes = (await rep.text()).trim().split('\n');
+      $('etat').textContent = 'En attente du téléphone…';
+      for (var i = 0; i < lignes.length; i++) {
+        if (!lignes[i]) continue;
+        var m = JSON.parse(lignes[i]);
+        if (m.event !== 'message') continue;
+        var p = m.message.split('.');
+        var clair = await crypto.subtle.decrypt({name:'AES-GCM', iv: texte64(p[0])}, c.cle, texte64(p[1]));
+        ecrire('refresh', new TextDecoder().decode(clair));
+        $('fermer').onclick();
+        clearTimeout(boucle); acces = null; actualiser();
+        return;
+      }
+    } catch(e) { $('etat').textContent = 'Erreur de réception : ' + e.message; }
+  }, 6000);
+  } catch(e) { $('artiste').textContent = 'Erreur QR code : ' + e.message; }
+};
+async function envoyerTele(secret){
+  var c = await canal(secret);
+  var iv = crypto.getRandomValues(new Uint8Array(12));
+  var chiffre = await crypto.subtle.encrypt({name:'AES-GCM', iv: iv}, c.cle, new TextEncoder().encode(lire('refresh')));
+  var r = await fetch(c.url, {method:'POST', body: b64(iv) + '.' + b64(chiffre)});
+  if (!r.ok) throw new Error('envoi ' + r.status);
+}
+
+(async function(){
+  var secret = location.hash.indexOf('#tv=') === 0 ? location.hash.slice(4) : null;
+  var code = new URLSearchParams(location.search).get('code');
+  if (secret) { // téléphone, après le scan
+    ecrire('tv', secret);
+    afficher('Connecter la télé', 'Continue seulement si tu as scanné ta propre télé', null);
+    $('qr').hidden = true;
+    return;
+  }
+  var tele = lire('tv');
+  if (code) {
+    try {
+      await jeton({grant_type:'authorization_code', code: code, redirect_uri: REDIRECT, code_verifier: lire('verif')});
+      if (tele) {
+        await envoyerTele(tele);
+        try { localStorage.removeItem('tv'); localStorage.removeItem('refresh'); } catch(e){}
+        afficher('C’est envoyé', 'Regarde ta télé', null);
+        $('login').hidden = $('qr').hidden = true;
+        history.replaceState(null, '', REDIRECT);
+        return;
+      }
+    } catch(e) { $('artiste').textContent = e.message; }
+    history.replaceState(null, '', REDIRECT);
+  }
+  if (acces || lire('refresh')) actualiser();
+})();
+</script>
+</body>
+</html>
